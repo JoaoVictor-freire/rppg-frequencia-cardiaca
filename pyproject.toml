@@ -1,0 +1,30 @@
+[project]
+name = "rppg-pdi"
+version = "1.0.0"
+description = "Estimativa da frequência cardíaca por vídeo (rPPG) com Processamento Digital de Imagens"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy (>=2.0,<3.0)",
+    "scipy (>=1.13,<2.0)",
+    "matplotlib (>=3.9,<4.0)",
+    # O OpenCV 5 removeu o CascadeClassifier (Haar) do pacote principal.
+    "opencv-python (>=4.10,<5.0)",
+]
+
+[project.scripts]
+rppg = "rppg.cli:main"
+
+[tool.poetry]
+packages = [{ include = "rppg" }]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["lento: testes de integração que geram e processam vídeo"]
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
