@@ -41,50 +41,60 @@ def assinatura_roi(config_roi):
     return hashlib.sha1(json.dumps(asdict(config_roi), sort_keys=True).encode()).hexdigest()[:8]
 
 
-def tracos_com_cache(gravacao, pipeline, pasta_cache=None, observador=None):
-    """Extrai os traços da gravação ou os lê do cache, se já existirem com a mesma configuração de ROI."""
+def tracos_com_cache(gravacao, pipeline, pasta_cache=None):
+    """Extrai os traços da gravação, ou os lê do cache se já existirem com a mesma configuração de ROI."""
     arquivo = None
-    if pasta_cache:
+    if pasta_cache is not None:
         arquivo = Path(pasta_cache) / f'{gravacao.nome}_{assinatura_roi(pipeline.config.roi)}.npz'
-    if arquivo is not None and arquivo.is_file():
-        return TracosRGB.carregar(arquivo)
-    tracos = pipeline.extrair_tracos(gravacao.abrir(), observador)
+        if arquivo.is_file():
+            return TracosRGB.carregar(arquivo)
+
+    tracos = pipeline.extrair_tracos(gravacao.abrir())
     tracos.nome = gravacao.nome
     if arquivo is not None:
         tracos.salvar(arquivo)
     return tracos
 
 
-def avaliar(gravacoes, pipeline, pasta_cache=None, observador=None):
+def comparar_com_referencia(resultado, referencia):
+    """
+    Linha de comparação do vídeo e uma linha por janela.
+
+    A referência do vídeo é a média das referências das janelas, não a de todas
+    as leituras: a estimativa do vídeo vem do espectro médio das janelas, que
+    dá mais peso ao meio do vídeo (coberto por mais janelas).
+    """
+    e = resultado.estimativa
+    ref_janelas = referencia.por_janelas(resultado.tempos_janelas, e.janela_s)
+    ref_video = float(ref_janelas.mean())
+    video = {
+        'video': resultado.tracos.nome,
+        'bpm_referencia': ref_video,
+        'bpm_estimado': e.bpm,
+        'erro_bpm': e.bpm - ref_video,
+        'snr_db': e.snr,
+        'cobertura_roi': resultado.tracos.cobertura(resultado.regiao),
+    }
+    janelas = [{'video': resultado.tracos.nome, 'tempo_s': float(t), 'bpm_referencia': float(ref),
+                'bpm_estimado': float(bpm)}
+               for t, ref, bpm in zip(resultado.tempos_janelas, ref_janelas, e.bpm_suavizado)]
+    return video, janelas
+
+
+def avaliar(gravacoes, pipeline, pasta_cache=None):
     """Roda o pipeline em cada gravação e compara com a referência."""
     resultado = ResultadoAvaliacao()
     for i, gravacao in enumerate(gravacoes, 1):
         log.info('[%d/%d] %s', i, len(gravacoes), gravacao.nome)
         try:
-            r = pipeline.processar_tracos(tracos_com_cache(gravacao, pipeline, pasta_cache, observador))
+            r = pipeline.processar_tracos(tracos_com_cache(gravacao, pipeline, pasta_cache))
         except ValueError as erro:
             log.warning('%s ignorado: %s', gravacao.nome, erro)
             continue
-
-        e = r.estimativa
+        video, janelas = comparar_com_referencia(r, gravacao.referencia)
         resultado.resultados[gravacao.nome] = r
-        referencia_janelas = gravacao.referencia.por_janelas(r.tempos_janelas, e.janela_s)
-        referencia_video = float(referencia_janelas.mean())
-        resultado.por_video.append({
-            'video': gravacao.nome,
-            'bpm_referencia': referencia_video,
-            'bpm_estimado': e.bpm,
-            'erro_bpm': e.bpm - referencia_video,
-            'snr_db': e.snr,
-            'cobertura_roi': r.tracos.cobertura(r.regiao),
-        })
-        for t, ref, bpm in zip(r.tempos_janelas, referencia_janelas, e.bpm_suavizado):
-            resultado.por_janela.append({
-                'video': gravacao.nome,
-                'tempo_s': float(t),
-                'bpm_referencia': float(ref),
-                'bpm_estimado': float(bpm),
-            })
+        resultado.por_video.append(video)
+        resultado.por_janela.extend(janelas)
     return resultado
 
 

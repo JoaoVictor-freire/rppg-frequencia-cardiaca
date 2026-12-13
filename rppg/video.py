@@ -22,8 +22,8 @@ EXTENSOES_IMAGEM = ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff')
 
 @dataclass(frozen=True)
 class Quadro:
-    indice: int
-    tempo: float          # segundos desde o início da fonte
+    indice: int           # posição na fonte (0, 1, 2, ...)
+    tempo: float          # segundos no relógio do vídeo original (o mesmo da referência)
     rgb: np.ndarray       # (h, w, 3) uint8
 
 
@@ -46,7 +46,9 @@ class ArquivoVideo(FonteVideo):
     Vídeo em arquivo (mp4, avi, mov...).
 
     inicio_s e duracao_s recortam um trecho. O instante de cada quadro é
-    índice/fps: os metadados de tempo do OpenCV variam entre codecs.
+    índice/fps contado desde o início do arquivo, mesmo num trecho recortado,
+    para continuar alinhado com a referência do oxímetro. Não se usam os
+    metadados de tempo do OpenCV porque eles variam entre codecs.
     """
 
     def __init__(self, caminho, inicio_s=0.0, duracao_s=None):
@@ -89,8 +91,7 @@ class ArquivoVideo(FonteVideo):
                 ok, bgr = captura.read()
                 if not ok:
                     break
-                yield Quadro(indice - self.primeiro, (indice - self.primeiro) / self.fps,
-                             cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+                yield Quadro(indice - self.primeiro, indice / self.fps, cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
                 indice += 1
         finally:
             captura.release()
@@ -132,12 +133,12 @@ class SequenciaImagens(FonteVideo):
             yield Quadro(indice, float(tempo), cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
 
 
-def abrir_video(caminho, **kwargs):
-    """ArquivoVideo para arquivos, SequenciaImagens para pastas."""
+def abrir_video(caminho, inicio_s=0.0, duracao_s=None):
+    """ArquivoVideo (recortado, se pedido) para arquivos; SequenciaImagens inteira para pastas."""
     caminho = Path(caminho)
     if caminho.is_dir():
-        return SequenciaImagens.da_pasta(caminho, **kwargs)
-    return ArquivoVideo(caminho, **kwargs)
+        return SequenciaImagens.da_pasta(caminho)
+    return ArquivoVideo(caminho, inicio_s, duracao_s)
 
 
 class EscritorVideo:

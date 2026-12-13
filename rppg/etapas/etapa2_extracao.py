@@ -14,15 +14,12 @@ As médias são reamostradas numa grade de tempo uniforme por interpolação
 linear (a mesma ideia do `reamostrar_sinal` do TP anterior), o que também
 preenche quadros em que o rosto não foi encontrado.
 """
-import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-log = logging.getLogger(__name__)
-
-REGIAO_TODAS = 'todas'
+from ..config import REGIAO_TODAS
 
 
 @dataclass
@@ -65,38 +62,36 @@ def extrair_tracos(fonte, extrator, observador=None):
     observador(quadro, roi), se dado, é chamado a cada quadro (progresso,
     captura de um quadro para as figuras etc.).
     """
-    nomes = list(extrator.regioes) + [REGIAO_TODAS]
-    tempos, somas, contagens = [], {n: [] for n in nomes}, {n: [] for n in nomes}
+    nomes = list(extrator.regioes)
+    tempos, somas, contagens = [], [], []      # por quadro: (regiões, 3) e (regiões,)
 
     for quadro in fonte:
         roi = extrator.processar(quadro.rgb)
         if observador is not None:
             observador(quadro, roi)
-        tempos.append(quadro.tempo)
-
-        soma_total, n_total = np.zeros(3), 0
-        for nome in nomes[:-1]:
-            soma, n = np.zeros(3), 0
-            if roi is not None and nome in roi.regioes:
+        soma, n = np.zeros((len(nomes), 3)), np.zeros(len(nomes))
+        if roi is not None:
+            for k, nome in enumerate(nomes):
                 pixels = roi.regioes[nome].recortar(quadro.rgb)[roi.mascaras[nome]]
-                soma, n = pixels.sum(axis=0, dtype=np.float64), len(pixels)
-            somas[nome].append(soma)
-            contagens[nome].append(n)
-            soma_total += soma
-            n_total += n
-        somas[REGIAO_TODAS].append(soma_total)
-        contagens[REGIAO_TODAS].append(n_total)
+                soma[k], n[k] = pixels.sum(axis=0), len(pixels)
+        tempos.append(quadro.tempo)
+        somas.append(soma)
+        contagens.append(n)
 
     if not tempos:
         raise ValueError(f'A fonte {fonte.nome!r} não tem quadros')
 
-    medias, pixels = {}, {}
-    for nome in nomes:
-        n = np.array(contagens[nome], dtype=np.float64)
-        with np.errstate(invalid='ignore', divide='ignore'):
-            medias[nome] = np.array(somas[nome]) / n[:, np.newaxis]
-        pixels[nome] = n.astype(np.int64)
-    return TracosRGB(np.array(tempos), fonte.fps, medias, pixels, fonte.nome)
+    # 'todas' soma os pixels de todas as regiões (média ponderada pelo tamanho de cada uma)
+    somas, contagens = np.array(somas), np.array(contagens)
+    somas = np.concatenate([somas, somas.sum(axis=1, keepdims=True)], axis=1)
+    contagens = np.concatenate([contagens, contagens.sum(axis=1, keepdims=True)], axis=1)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        medias = somas / contagens[..., np.newaxis]   # NaN onde não houve pixels
+    nomes.append(REGIAO_TODAS)
+    return TracosRGB(np.array(tempos), fonte.fps,
+                     {nome: medias[:, k] for k, nome in enumerate(nomes)},
+                     {nome: contagens[:, k].astype(np.int64) for k, nome in enumerate(nomes)},
+                     fonte.nome)
 
 
 def reamostrar_uniforme(tempos, valores, fs):

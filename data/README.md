@@ -35,7 +35,7 @@ Use uma pasta por gravação, com o vídeo e um `referencia.csv`:
 
 ```
 data/proprio/joao_repouso/
-├── video.mp4
+├── joao_repouso.mp4                # o nome do arquivo vira o nome da pasta de saída do `estimar`
 └── referencia.csv
 ```
 

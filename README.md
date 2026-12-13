@@ -71,7 +71,7 @@ Trabalho_final_pdi/
 │       ├── avaliar.py              # avaliação em lote, com cache dos traços
 │       └── sintetico.py            # vídeos sintéticos com bpm conhecido
 ├── scripts/experimentos_sinteticos.py
-├── tests/                          # pytest (62 testes)
+├── tests/                          # pytest (65 testes)
 ├── docs/figuras/                   # figuras usadas neste README
 ├── data/README.md                  # formatos dos datasets e protocolo de gravação
 ├── pyproject.toml · poetry.toml · poetry.lock
@@ -139,7 +139,7 @@ Gera `output/<nome>/amplificado.mp4`, com o original e o amplificado lado a lado
 poetry run python main.py sintetico                              # 7 vídeos em data/sintetico/
 poetry run python main.py avaliar --dataset proprio --caminho data/sintetico
 poetry run python scripts/experimentos_sinteticos.py             # tabelas da seção "Validação"
-poetry run pytest                                                # 62 testes (~10 s)
+poetry run pytest                                                # 65 testes (~10 s)
 ```
 
 ---

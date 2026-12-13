@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from rppg.avaliacao.datasets import Referencia, carregar_dataset
+from rppg.avaliacao.datasets import Referencia, carregar_dataset, ler_referencia_csv
 from rppg.avaliacao.metricas import (bland_altman, correlacao_pearson, erro_absoluto_medio,
                                      raiz_erro_quadratico_medio, resumir)
 
@@ -105,6 +105,12 @@ def test_proprio(tmp_path):
     (pasta / 'referencia.csv').write_text('tempo_s,bpm\n0,71\n')
     [g] = carregar_dataset('proprio', tmp_path)
     assert g.referencia.media() == 71
+
+
+def test_csv_sem_coluna_bpm(tmp_path):
+    (tmp_path / 'ref.csv').write_text('tempo,fc\n0,70\n')
+    with pytest.raises(ValueError, match='bpm'):
+        ler_referencia_csv(tmp_path / 'ref.csv')
 
 
 def test_pasta_sem_gravacoes(tmp_path):

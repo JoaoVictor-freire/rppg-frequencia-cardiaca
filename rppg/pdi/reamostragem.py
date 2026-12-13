@@ -32,8 +32,9 @@ def amostrar_bilinear(imagem, x, y):
     x = np.clip(np.asarray(x, dtype=np.float64), 0, h - 1)
     y = np.clip(np.asarray(y, dtype=np.float64), 0, w - 1)
 
-    i = np.minimum(np.floor(x).astype(np.int64), h - 2) if h > 1 else np.zeros(x.shape, np.int64)
-    j = np.minimum(np.floor(y).astype(np.int64), w - 2) if w > 1 else np.zeros(y.shape, np.int64)
+    # vizinho de cima/esquerda; no último pixel usa o par (h−2, h−1) com dx = 1
+    i = np.clip(np.floor(x).astype(np.int64), 0, max(h - 2, 0))
+    j = np.clip(np.floor(y).astype(np.int64), 0, max(w - 2, 0))
     i1, j1 = np.minimum(i + 1, h - 1), np.minimum(j + 1, w - 1)
 
     dx, dy = x - i, y - j

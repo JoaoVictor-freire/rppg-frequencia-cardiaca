@@ -32,6 +32,28 @@ def _filtros():
         return json.load(f)
 
 
+def estender_bordas(imagem, m, n, extensao='zeros'):
+    """
+    Aumenta a imagem em m−1 linhas e n−1 colunas para uma máscara m×n caber em todo pixel.
+
+    Para máscaras de tamanho ímpar o preenchimento é simétrico; para par,
+    o pixel extra vai para baixo/direita (igual ao TP).
+    extensao='zeros' preenche com zeros; 'replicar' repete o pixel da borda mais próximo.
+    """
+    topo, esq = (m - 1) // 2, (n - 1) // 2
+    base, dir_ = m - 1 - topo, n - 1 - esq
+    h, w = imagem.shape[:2]
+
+    if extensao == 'zeros':
+        estendida = np.zeros((h + topo + base, w + esq + dir_) + imagem.shape[2:])
+        estendida[topo:topo + h, esq:esq + w] = imagem
+        return estendida
+
+    linhas = np.clip(np.arange(-topo, h + base), 0, h - 1)
+    colunas = np.clip(np.arange(-esq, w + dir_), 0, w - 1)
+    return imagem[linhas][:, colunas]
+
+
 class Correlation:
     """
     Correlação 2D não normalizada entre uma imagem e uma máscara.
@@ -62,27 +84,6 @@ class Correlation:
         except KeyError:
             raise KeyError(f'máscara {source!r} não existe em {FILTERS_PATH.name}') from None
 
-    def _estender(self, imagem, m, n):
-        """
-        Aumenta a imagem em m−1 linhas e n−1 colunas.
-
-        Para máscaras de tamanho ímpar o preenchimento é simétrico; para par,
-        o pixel extra vai para baixo/direita (igual ao TP).
-        """
-        topo, esq = (m - 1) // 2, (n - 1) // 2
-        base, dir_ = m - 1 - topo, n - 1 - esq
-        h, w = imagem.shape[:2]
-
-        if self.extensao == 'zeros':
-            estendida = np.zeros((h + topo + base, w + esq + dir_) + imagem.shape[2:])
-            estendida[topo:topo + h, esq:esq + w] = imagem
-            return estendida
-
-        # replicar: cada linha/coluna fora da imagem copia a da borda mais próxima
-        linhas = np.clip(np.arange(-topo, h + base), 0, h - 1)
-        colunas = np.clip(np.arange(-esq, w + dir_), 0, w - 1)
-        return imagem[linhas][:, colunas]
-
     def apply(self, image, kernel):
         """Aplica a correlação entre image (2D, ou 3D com canais no fim) e kernel (2D)."""
         img = self.load(image)
@@ -99,7 +100,7 @@ class Correlation:
             if out_h < 1 or out_w < 1:
                 raise ValueError('Máscara maior que a imagem sem extensão de borda')
         else:
-            img = self._estender(img, m, n)
+            img = estender_bordas(img, m, n, self.extensao)
             out_h, out_w = h, w
 
         output = np.zeros((out_h, out_w) + img.shape[2:])

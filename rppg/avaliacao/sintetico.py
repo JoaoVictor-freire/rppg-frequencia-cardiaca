@@ -76,7 +76,7 @@ def mascara_rosto(imagem):
 def forma_pulso(fase):
     """Onda PPG aproximada por 3 harmônicos (subida rápida, incisura dicrótica), pico a pico ≈ 2."""
     onda = np.cos(fase) + 0.40 * np.cos(2 * fase - 0.6) + 0.15 * np.cos(3 * fase - 1.2)
-    return 2 * onda / (onda.max() - onda.min()) if np.ptp(onda) > 0 else onda
+    return 2 * onda / np.ptp(onda)
 
 
 def curva_bpm(t, cfg):
@@ -84,7 +84,7 @@ def curva_bpm(t, cfg):
 
 
 def gerar_video_sintetico(pasta, cfg=None, imagem=None, mascara=None):
-    """Grava pasta/video.avi e pasta/referencia.csv. Devolve o caminho do vídeo."""
+    """Grava pasta/<nome da pasta>.avi e pasta/referencia.csv. Devolve o caminho do vídeo."""
     cfg = cfg or ConfigSintetico()
     pasta = Path(pasta)
     pasta.mkdir(parents=True, exist_ok=True)
@@ -103,7 +103,7 @@ def gerar_video_sintetico(pasta, cfg=None, imagem=None, mascara=None):
     dy = 0.6 * cfg.movimento_px * np.sin(2 * np.pi * 0.21 * t + 1)
 
     variacao_pele = mascara[..., np.newaxis] * VETOR_PULSO
-    caminho_video = pasta / 'video.avi'
+    caminho_video = pasta / f'{pasta.name}.avi'
     with EscritorVideo(caminho_video, cfg.fps, cfg.codec) as escritor:
         for k in range(n):
             quadro = imagem * luz[k] * (1 - cfg.amplitude_pulso * pulso[k] * variacao_pele)

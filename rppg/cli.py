@@ -15,11 +15,9 @@ import sys
 import time
 from pathlib import Path
 
-
 from .avaliacao import datasets
-from .avaliacao.avaliar import avaliar, salvar_avaliacao
-from .avaliacao.metricas import resumir
-from .config import ConfigEVM, ConfigPipeline
+from .avaliacao.avaliar import ResultadoAvaliacao, avaliar, comparar_com_referencia, salvar_avaliacao
+from .config import REGIAO_TODAS, ConfigEVM, ConfigPipeline
 from .pipeline import PipelineRPPG
 from .video import ArquivoVideo, abrir_video
 
@@ -53,7 +51,7 @@ def _opcoes_pipeline(parser):
     g.add_argument('--modo', choices=['rosto', 'dedo'], default='rosto',
                    help='rosto (padrão) ou dedo sobre a câmera com a lanterna acesa')
     g.add_argument('--metodo', choices=['verde', 'pos'], default='verde', help='combinação dos canais (etapa 2)')
-    g.add_argument('--regiao', default=None, help='testa, bochecha_esq, bochecha_dir ou todas (padrão)')
+    g.add_argument('--regiao', default=REGIAO_TODAS, help='testa, bochecha_esq, bochecha_dir ou todas (padrão)')
     g.add_argument('--sem-pele', action='store_true', help='não segmenta a pele (usa os retângulos inteiros)')
     g.add_argument('--tendencia', choices=['media_movel', 'suavidade'], default='media_movel', help='etapa 3')
     g.add_argument('--filtro', choices=['butterworth', 'ideal'], default='butterworth', help='etapa 4')
@@ -69,7 +67,7 @@ def _config(args):
     cfg.roi.segmentar_pele = not args.sem_pele
     cfg.sinal.metodo = args.metodo
     cfg.sinal.tendencia = args.tendencia
-    cfg.sinal.regiao = args.regiao or ('dedo' if args.modo == 'dedo' else 'todas')
+    cfg.sinal.regiao = args.regiao
     cfg.filtro.tipo = args.filtro
     cfg.filtro.f_baixa, cfg.filtro.f_alta = args.banda
     cfg.estimativa.janela_s = args.janela
@@ -82,10 +80,9 @@ def _config(args):
 def comando_estimar(args):
     from . import visualizacao as vis
 
-    fonte = abrir_video(args.video, **({} if Path(args.video).is_dir() else
-                                       {'inicio_s': args.inicio, 'duracao_s': args.duracao}))
-    saida = Path(args.saida or SAIDA_PADRAO / fonte.nome)
     pipeline = PipelineRPPG(_config(args))
+    fonte = abrir_video(args.video, args.inicio, args.duracao)
+    saida = Path(args.saida or SAIDA_PADRAO / fonte.nome)
     referencia = datasets.ler_referencia_csv(args.referencia) if args.referencia else None
 
     log.info('Lendo %s (%.2f quadros/s)', fonte.nome, fonte.fps)
@@ -98,12 +95,11 @@ def comando_estimar(args):
 
     resumo = resultado.resumo()
     if referencia is not None:
-        e = resultado.estimativa
-        ref_janelas = referencia.por_janelas(resultado.tempos_janelas, e.janela_s)
+        video, janelas = comparar_com_referencia(resultado, referencia)
         resumo['referencia'] = {
-            'bpm': float(ref_janelas.mean()),
-            'erro_bpm': resultado.bpm - float(ref_janelas.mean()),
-            'por_janela': resumir(e.bpm_suavizado, ref_janelas) if len(ref_janelas) > 1 else None,
+            'bpm': video['bpm_referencia'],
+            'erro_bpm': video['erro_bpm'],
+            'por_janela': ResultadoAvaliacao([video], janelas).metricas('janela') if len(janelas) > 1 else None,
         }
     resumo['config'] = pipeline.config.como_dict()
     saida.mkdir(parents=True, exist_ok=True)
@@ -167,9 +163,8 @@ def comando_amplificar(args):
     from . import visualizacao as vis
     from .evm import amplificar_video
 
-    cfg = ConfigEVM(alfa=args.alfa, niveis=args.niveis, largura_max=args.largura,
-                    inicio_s=args.inicio, duracao_s=args.duracao)
-    fonte = ArquivoVideo(args.video, cfg.inicio_s, cfg.duracao_s)
+    cfg = ConfigEVM(alfa=args.alfa, niveis=args.niveis, largura_max=args.largura)
+    fonte = ArquivoVideo(args.video, args.inicio, args.duracao)
     saida = Path(args.saida or SAIDA_PADRAO / fonte.nome)
 
     if args.banda:
@@ -250,7 +245,7 @@ def main(argv=None):
                         format='%(message)s', stream=sys.stderr)
     try:
         args.funcao(args)
-    except (FileNotFoundError, ValueError, KeyError) as erro:
+    except (FileNotFoundError, ValueError) as erro:
         log.error('Erro: %s', erro)
         return 1
     return 0

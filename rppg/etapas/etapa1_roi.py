@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from ..config import REGIAO_DEDO, REGIAO_REFERENCIA_PELE, ConfigROI
+from ..config import REGIAO_REFERENCIA_PELE, ConfigROI
 from ..pdi import equalizar_histograma, filtro_mediana, luminancia, redimensionar_bilinear, reduzir, rgb_para_yiq
 
 CASCADE_PADRAO = 'haarcascade_frontalface_default.xml'
@@ -189,15 +189,14 @@ class ExtratorROI:
     """Junta rastreamento do rosto, regiões relativas e segmentação de pele."""
 
     def __init__(self, config=None, detector=None):
-        self.config = config or ConfigROI()
-        c = self.config
-        self.rastreador = None
+        self.config = c = config or ConfigROI()
+        self.regioes = c.regioes_ativas
+        self.rastreador = self.pele = None
         if c.modo == 'rosto':
             detector = detector or DetectorRosto(c.largura_deteccao, c.equalizar_histograma)
             self.rastreador = RastreadorRosto(detector, c.intervalo_deteccao, c.suavizacao_caixa)
-        self.pele = SegmentadorPele(c.k_pele, c.luma_min, c.luma_max, c.tamanho_mediana) \
-            if c.segmentar_pele and c.modo == 'rosto' else None
-        self.regioes = REGIAO_DEDO if c.modo == 'dedo' else c.regioes
+            if c.segmentar_pele:
+                self.pele = SegmentadorPele(c.k_pele, c.luma_min, c.luma_max, c.tamanho_mediana)
 
     def processar(self, rgb):
         """RoiQuadro do quadro rgb (uint8), ou None se não houver rosto."""

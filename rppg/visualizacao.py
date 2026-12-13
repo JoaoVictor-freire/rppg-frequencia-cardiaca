@@ -80,6 +80,25 @@ def _sem_eixos(ax):
 
 # ---------------------------------------------------------------- etapa 1
 
+def _rotular_regiao(ax, nome, caixa, rosto, cor):
+    """
+    Rótulo por fora da região, para os das duas bochechas não se sobreporem:
+    acima das regiões da metade de cima do rosto e abaixo das outras; alinhado
+    à direita na metade esquerda do rosto, à esquerda na direita e centrado no meio.
+    """
+    acima = caixa.y + caixa.h / 2 < rosto.y + rosto.h / 2
+    deslocamento = (caixa.x + caixa.w / 2 - (rosto.x + rosto.w / 2)) / rosto.w
+    if deslocamento < -0.1:
+        x, ha = caixa.x + caixa.w, 'right'
+    elif deslocamento > 0.1:
+        x, ha = caixa.x, 'left'
+    else:
+        x, ha = caixa.x + caixa.w / 2, 'center'
+    ax.text(x, caixa.y - 4 if acima else caixa.y + caixa.h + 4, nome, color=TEXTO, fontsize=8,
+            ha=ha, va='bottom' if acima else 'top',
+            bbox={'facecolor': SUPERFICIE, 'edgecolor': cor, 'boxstyle': 'round,pad=0.2'})
+
+
 @_com_estilo
 def figura_roi(rgb, roi, caminho):
     """Quadro com caixa e ROIs, máscara de pele, ROI final, luma antes/depois da equalização."""
@@ -90,14 +109,7 @@ def figura_roi(rgb, roi, caminho):
     ax[0, 0].add_patch(patches.Rectangle((c.x, c.y), c.w, c.h, fill=False, edgecolor='white', lw=1.5, ls='--'))
     for cor, (nome, caixa) in zip(SERIES, roi.regioes.items()):
         ax[0, 0].add_patch(patches.Rectangle((caixa.x, caixa.y), caixa.w, caixa.h, fill=False, edgecolor=cor, lw=2))
-        # rótulo acima das regiões altas e abaixo das baixas, puxado para o lado em que a região está
-        acima = caixa.y + caixa.h / 2 < c.y + c.h / 2
-        lado = (caixa.x + caixa.w / 2 - (c.x + c.w / 2)) / c.w
-        x, ha = ((caixa.x + caixa.w, 'right') if lado < -0.1 else
-                 (caixa.x, 'left') if lado > 0.1 else (caixa.x + caixa.w / 2, 'center'))
-        ax[0, 0].text(x, caixa.y - 4 if acima else caixa.y + caixa.h + 4, nome,
-                      color=TEXTO, fontsize=8, ha=ha, va='bottom' if acima else 'top',
-                      bbox={'facecolor': SUPERFICIE, 'edgecolor': cor, 'boxstyle': 'round,pad=0.2'})
+        _rotular_regiao(ax[0, 0], nome, caixa, c, cor)
     ax[0, 0].set_title('Haar cascade (tracejado) e regiões de interesse')
 
     recorte = c.recortar(rgb).astype(np.float64) / 255
@@ -225,8 +237,7 @@ def figura_estimativa(resultado, caminho, referencia=None):
     ax[1, 0].plot(t, e.bpm_janelas, 'o', color=NEUTRO, ms=3, label='pico da janela')
     ax[1, 0].plot(t, e.bpm_suavizado, color=SERIES[0], lw=2, label='estimativa (mediana móvel)')
     if referencia is not None:
-        ref = [referencia.media(ti - e.janela_s / 2, ti + e.janela_s / 2) for ti in t]
-        ax[1, 0].plot(t, ref, color=SERIES[1], lw=2, label='referência')
+        ax[1, 0].plot(t, referencia.por_janelas(t, e.janela_s), color=SERIES[1], lw=2, label='referência')
     ax[1, 0].set(xlabel='tempo (s)', ylabel='bpm', title='Frequência cardíaca ao longo do vídeo')
     _legenda(ax[1, 0])
     if len(t) > 1:

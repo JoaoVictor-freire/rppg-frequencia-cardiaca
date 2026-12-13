@@ -96,12 +96,11 @@ def estimar_frequencia_cardiaca(x, fs, config, f_min=0.7, f_max=4.0):
     inicios = np.arange(0, len(x) - n_janela + 1, passo)
 
     n_fft = tamanho_fft(n_janela, fs, config.resolucao_bpm)
-    faixa = None
+    freqs = np.fft.rfftfreq(n_fft, d=1 / fs)
+    faixa = (freqs >= f_min) & (freqs <= f_max)
     bpms, snrs, espectros = [], [], []
     for inicio in inicios:
-        freqs, potencia = espectro_potencia(x[inicio:inicio + n_janela], fs, n_fft)
-        if faixa is None:
-            faixa = (freqs >= f_min) & (freqs <= f_max)
+        _, potencia = espectro_potencia(x[inicio:inicio + n_janela], fs, n_fft)
         potencia = potencia / max(potencia[faixa].sum(), 1e-20)
         f0 = pico_dominante(freqs, potencia, f_min, f_max)
         bpms.append(60 * f0)

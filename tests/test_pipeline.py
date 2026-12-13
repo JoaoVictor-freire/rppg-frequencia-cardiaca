@@ -6,7 +6,7 @@ from rppg.avaliacao.sintetico import ConfigSintetico, gerar_video_sintetico
 from rppg.config import ConfigEVM, ConfigPipeline
 from rppg.evm import amplificar_video
 from rppg.pipeline import PipelineRPPG
-from rppg.video import FonteVideo, Quadro, abrir_video
+from rppg.video import ArquivoVideo, EscritorVideo, FonteVideo, Quadro, abrir_video
 
 
 class FonteMemoria(FonteVideo):
@@ -48,9 +48,27 @@ def test_video_sintetico_de_ponta_a_ponta(tmp_path):
 def test_modo_dedo():
     config = ConfigPipeline()
     config.roi.modo = 'dedo'
-    config.sinal.regiao = 'dedo'
     resultado = PipelineRPPG(config).processar_video(FonteMemoria(quadro_pulsando(96)))
     assert resultado.bpm == pytest.approx(96, abs=1.5)
+
+
+def test_regiao_invalida_falha_antes_de_ler_o_video():
+    config = ConfigPipeline()
+    config.sinal.regiao = 'nariz'
+    with pytest.raises(ValueError, match='nariz'):
+        PipelineRPPG(config)
+
+
+def test_trecho_recortado_mantem_o_relogio_do_video(tmp_path):
+    """Com --inicio 2, o primeiro quadro está em t = 2 s, alinhado com a referência do oxímetro."""
+    with EscritorVideo(tmp_path / 'v.avi', 10, 'MJPG') as escritor:
+        for _ in range(50):
+            escritor.escrever(np.zeros((16, 16, 3), np.uint8))
+    quadros = list(ArquivoVideo(tmp_path / 'v.avi', inicio_s=2.0, duracao_s=1.0))
+    assert len(quadros) == 10
+    assert quadros[0].indice == 0
+    assert quadros[0].tempo == pytest.approx(2.0)
+    assert quadros[-1].tempo == pytest.approx(2.9)
 
 
 def test_sem_rosto_gera_erro_claro():

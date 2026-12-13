@@ -24,6 +24,9 @@ REGIAO_REFERENCIA_PELE = (0.30, 0.45, 0.70, 0.65)
 # da lente, onde a luz da lanterna é mais uniforme.
 REGIAO_DEDO = {'dedo': (0.20, 0.20, 0.80, 0.80)}
 
+# Nome da série que soma os pixels de todas as regiões.
+REGIAO_TODAS = 'todas'
+
 
 @dataclass
 class ConfigROI:
@@ -40,12 +43,17 @@ class ConfigROI:
     tamanho_mediana: int = 5             # limpeza da máscara de pele (ruído sal-e-pimenta)
     regioes: dict = field(default_factory=lambda: dict(REGIOES_ROSTO))
 
+    @property
+    def regioes_ativas(self):
+        """Regiões usadas de fato: as do rosto, ou o centro do quadro no modo dedo."""
+        return REGIAO_DEDO if self.modo == 'dedo' else self.regioes
+
 
 @dataclass
 class ConfigSinal:
     """Etapas 2 e 3: combinação dos canais, remoção de tendência e normalização."""
     metodo: Literal['verde', 'pos'] = 'verde'
-    regiao: str = 'todas'                # 'todas' junta os pixels de todas as regiões
+    regiao: str = REGIAO_TODAS           # junta os pixels de todas as regiões
     tendencia: Literal['media_movel', 'suavidade'] = 'media_movel'
     janela_tendencia_s: float = 2.0      # largura da média móvel
     passadas_media: int = 2              # 2 passadas = máscara triangular, lóbulos laterais menores
@@ -91,5 +99,3 @@ class ConfigEVM:
     f_alta: float = 2.0                  # Hz
     atenuacao_crominancia: float = 1.0   # ganho extra em I e Q (1 = mesmo que Y)
     largura_max: int = 640               # reduz o vídeo antes de processar
-    inicio_s: float = 0.0
-    duracao_s: float | None = 15.0

@@ -20,6 +20,7 @@ redistribuídos; por isso ficam fora do repositório (pasta data/).
 import csv
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -56,20 +57,14 @@ class Referencia:
         return float(np.interp(centro, self.tempos, self.bpm))
 
     def por_janelas(self, centros, largura):
-        """
-        Referência de cada janela de estimativa (média das leituras dentro dela).
-
-        A referência do vídeo inteiro deve ser a média destes valores, não a de
-        todas as leituras: a estimativa do vídeo vem do espectro médio das
-        janelas, que dá mais peso ao meio do vídeo (coberto por mais janelas).
-        """
+        """Referência de cada janela de estimativa: média das leituras dentro dela."""
         return np.array([self.media(c - largura / 2, c + largura / 2) for c in centros])
 
 
 @dataclass
 class Gravacao:
     nome: str
-    abrir: object            # função sem argumentos que devolve uma FonteVideo
+    abrir: Callable          # função sem argumentos que devolve uma FonteVideo
     referencia: Referencia
 
 
@@ -99,6 +94,10 @@ def _pasta_imagens_pure(arquivo_json):
     return None
 
 
+def _timestamp_ns(arquivo):
+    return int(re.sub(r'\D', '', arquivo.stem))
+
+
 def carregar_pure(raiz):
     gravacoes = []
     for arquivo_json in sorted(Path(raiz).rglob('*.json')):
@@ -108,8 +107,9 @@ def carregar_pure(raiz):
         dados = json.loads(arquivo_json.read_text())
         if '/FullPackage' not in dados:
             continue
-        imagens = sorted(pasta.glob('*.png'), key=lambda p: int(re.sub(r'\D', '', p.stem) or 0))
-        tempos_img = np.array([int(re.sub(r'\D', '', p.stem)) for p in imagens], dtype=np.float64) / 1e9
+        # o nome de cada imagem é o instante de captura em ns: Image<timestamp>.png
+        imagens = sorted(pasta.glob('*.png'), key=_timestamp_ns)
+        tempos_img = np.array([_timestamp_ns(p) for p in imagens], dtype=np.float64) / 1e9
         origem = tempos_img[0]
         pacotes = dados['/FullPackage']
         referencia = Referencia([p['Timestamp'] / 1e9 - origem for p in pacotes],
@@ -122,8 +122,8 @@ def carregar_pure(raiz):
 def ler_referencia_csv(caminho):
     with open(caminho, newline='') as f:
         linhas = list(csv.DictReader(f))
-    if not linhas:
-        raise ValueError(f'{caminho} está vazio')
+    if not linhas or 'bpm' not in linhas[0]:
+        raise ValueError(f'{caminho} precisa das colunas tempo_s,bpm e de pelo menos uma linha')
     return Referencia([float(l.get('tempo_s') or 0) for l in linhas], [float(l['bpm']) for l in linhas])
 
 

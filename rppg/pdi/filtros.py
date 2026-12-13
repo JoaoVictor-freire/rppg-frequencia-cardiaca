@@ -8,7 +8,7 @@ Filtros espaciais (operações locais) construídos sobre a correlação do TP.
 """
 import numpy as np
 
-from .correlation import Correlation
+from .correlation import Correlation, estender_bordas
 
 
 def filtro_media(imagem, tamanho=3, extensao='replicar'):
@@ -44,24 +44,22 @@ def filtro_mediana(imagem, tamanho=3, extensao='zeros'):
     mesmo que limiarizar o filtro média em 0,5; esse atalho é usado quando a
     entrada é booleana, porque é bem mais rápido que ordenar.
     """
-    if tamanho % 2 == 0:
-        raise ValueError('O tamanho da mediana deve ser ímpar')
-
-    if imagem.dtype == bool:
+    if imagem.dtype == bool and tamanho % 2 == 1:
         return filtro_media(imagem.astype(np.float64), tamanho, extensao) > 0.5
-
-    estendida = Correlation(extensao)._estender(np.asarray(imagem, dtype=np.float64), tamanho, tamanho)
-    vizinhancas = np.lib.stride_tricks.sliding_window_view(estendida, (tamanho, tamanho), axis=(0, 1))
-    return np.median(vizinhancas, axis=(-2, -1))
+    return _mediana(np.asarray(imagem, dtype=np.float64), (tamanho, tamanho), extensao)
 
 
 def filtro_mediana_1d(sinal, tamanho=5):
-    """Mediana móvel de um sinal 1D (imagem 1×N com máscara 1×tamanho), bordas replicadas."""
+    """Mediana móvel de um sinal 1D (imagem 1×N com janela 1×tamanho), bordas replicadas."""
     sinal = np.asarray(sinal, dtype=np.float64)
     if tamanho <= 1:
         return sinal.copy()
-    if tamanho % 2 == 0:
+    return _mediana(sinal[np.newaxis, :], (1, tamanho), 'replicar')[0]
+
+
+def _mediana(imagem, forma, extensao):
+    if forma[0] % 2 == 0 or forma[1] % 2 == 0:
         raise ValueError('O tamanho da mediana deve ser ímpar')
-    estendido = Correlation('replicar')._estender(sinal[np.newaxis, :], 1, tamanho)[0]
-    janelas = np.lib.stride_tricks.sliding_window_view(estendido, tamanho)
-    return np.median(janelas, axis=1)
+    estendida = estender_bordas(imagem, *forma, extensao)
+    vizinhancas = np.lib.stride_tricks.sliding_window_view(estendida, forma, axis=(0, 1))
+    return np.median(vizinhancas, axis=(-2, -1))

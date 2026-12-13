@@ -79,16 +79,15 @@ def main():
         print(linhas[-1])
 
     linhas += ['', '## 2. Riscos (3 vídeos: 64, 88 e 118 bpm; verde × POS)', '', CABECALHO]
-    for nome, cfg_sintetico in [
-        ('sem perdas (FFV1)', replace(base, codec='FFV1')),
-        ('MJPEG (padrão)', base),
-        ('MPEG-4 (mp4v)', replace(base, codec='mp4v')),
-        ('movimento de 4 px', replace(base, movimento_px=4.0)),
-        ('ruído 4× maior', replace(base, ruido=8.0)),
-        ('pulso 3× mais fraco', replace(base, amplitude_pulso=0.002)),
-        ('pulso 3× mais fraco + MPEG-4', replace(base, amplitude_pulso=0.002, codec='mp4v')),
+    for nome, pasta, cfg_sintetico in [
+        ('sem perdas (FFV1)', 'ffv1', replace(base, codec='FFV1')),
+        ('MJPEG (padrão)', 'mjpeg', base),
+        ('MPEG-4 (mp4v)', 'mp4v', replace(base, codec='mp4v')),
+        ('movimento de 4 px', 'movimento_4px', replace(base, movimento_px=4.0)),
+        ('ruído 4× maior', 'ruido_4x', replace(base, ruido=8.0)),
+        ('pulso 3× mais fraco', 'pulso_fraco', replace(base, amplitude_pulso=0.002)),
+        ('pulso 3× mais fraco + MPEG-4', 'pulso_fraco_mp4v', replace(base, amplitude_pulso=0.002, codec='mp4v')),
     ]:
-        pasta = nome.replace(' ', '_').replace('(', '').replace(')', '').replace('×', 'x').replace('+', 'e')
         gravacoes = dataset(pasta, cfg_sintetico, BPMS_RISCOS)
         for metodo in ('verde', 'pos'):
             linhas.append(linha(f'{nome}, {metodo}', gravacoes, config(sinal__metodo=metodo),

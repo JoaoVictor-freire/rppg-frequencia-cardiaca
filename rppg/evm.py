@@ -84,9 +84,10 @@ def amplificar_video(fonte, caminho_saida, config=None, lado_a_lado=True):
     variacao = filtro_temporal_ideal(np.array(topos), fonte.fps, c.f_baixa, c.f_alta)
     variacao *= np.array([c.alfa, c.alfa * c.atenuacao_crominancia, c.alfa * c.atenuacao_crominancia])
 
-    verde_original, verde_amplificado = [], []
+    tempos, verde_original, verde_amplificado = [], [], []
     with EscritorVideo(caminho_saida, fonte.fps) as escritor:
         for quadro, delta in zip(fonte, variacao):
+            tempos.append(quadro.tempo)
             rgb = _preparar(quadro.rgb, c.largura_max)
             amplificado = np.clip(yiq_para_rgb(rgb_para_yiq(rgb) + expandir_ate_base(delta, formas)), 0, 1)
             verde_original.append(rgb[regiao][..., 1].mean())
@@ -94,6 +95,5 @@ def amplificar_video(fonte, caminho_saida, config=None, lado_a_lado=True):
             saida = np.hstack([rgb, amplificado]) if lado_a_lado else amplificado
             escritor.escrever(np.round(saida * 255).astype(np.uint8))
 
-    n = len(verde_original)
-    return ResultadoEVM(Path(caminho_saida), fonte.fps, (c.f_baixa, c.f_alta), np.arange(n) / fonte.fps,
+    return ResultadoEVM(Path(caminho_saida), fonte.fps, (c.f_baixa, c.f_alta), np.array(tempos),
                         np.array(verde_original), np.array(verde_amplificado))

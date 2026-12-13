@@ -11,27 +11,27 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .config import ConfigPipeline
+from .config import REGIAO_TODAS, ConfigPipeline
 from .etapas.etapa1_roi import ExtratorROI
-from .etapas.etapa2_extracao import combinar_canais, extrair_tracos, reamostrar_uniforme
-from .etapas.etapa3_preprocessamento import preprocessar
+from .etapas.etapa2_extracao import TracosRGB, combinar_canais, extrair_tracos, reamostrar_uniforme
+from .etapas.etapa3_preprocessamento import SinalPreprocessado, preprocessar
 from .etapas.etapa4_passa_faixa import filtrar
-from .etapas.etapa5_estimativa import estimar_frequencia_cardiaca
+from .etapas.etapa5_estimativa import EstimativaFC, estimar_frequencia_cardiaca
 
 log = logging.getLogger(__name__)
 
 
 @dataclass
 class ResultadoRPPG:
-    tracos: object                # TracosRGB (etapas 1 e 2)
+    tracos: TracosRGB                   # etapas 1 e 2
     regiao: str
     metodo: str
-    tempos: np.ndarray            # grade uniforme (s)
+    tempos: np.ndarray                  # grade uniforme (s)
     fs: float
-    rgb: np.ndarray               # (T, 3) médias reamostradas da região
-    preprocessado: object         # SinalPreprocessado (etapa 3)
-    filtrado: np.ndarray          # etapa 4
-    estimativa: object            # EstimativaFC (etapa 5)
+    rgb: np.ndarray                     # (T, 3) médias reamostradas da região
+    preprocessado: SinalPreprocessado   # etapa 3
+    filtrado: np.ndarray                # etapa 4
+    estimativa: EstimativaFC            # etapa 5
 
     @property
     def bpm(self):
@@ -66,6 +66,9 @@ class ResultadoRPPG:
 class PipelineRPPG:
     def __init__(self, config=None):
         self.config = config or ConfigPipeline()
+        validas = [*self.config.roi.regioes_ativas, REGIAO_TODAS]
+        if self.config.sinal.regiao not in validas:
+            raise ValueError(f'Região {self.config.sinal.regiao!r} não existe; opções: {", ".join(validas)}')
 
     def extrair_tracos(self, fonte, observador=None):
         """Etapas 1 e 2 sobre todos os quadros da fonte."""
@@ -80,7 +83,7 @@ class PipelineRPPG:
         cs, cf = self.config.sinal, self.config.filtro
         regiao = regiao or cs.regiao
         if regiao not in tracos.medias:
-            raise KeyError(f'Região {regiao!r} não existe; disponíveis: {tracos.regioes}')
+            raise ValueError(f'Região {regiao!r} não existe; opções: {", ".join(tracos.regioes)}')
 
         fs = tracos.fps
         tempos, rgb = reamostrar_uniforme(tracos.tempos, tracos.medias[regiao], fs)
