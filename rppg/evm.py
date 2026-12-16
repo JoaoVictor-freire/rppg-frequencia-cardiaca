@@ -19,8 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import ConfigEVM
-from .etapas.etapa1_roi import DetectorRosto
+from .config import REGIOES_ROSTO, ConfigEVM
+from .etapas.etapa1_roi import Caixa, DetectorRosto
 from .etapas.etapa4_passa_faixa import resposta_frequencia, verificar_nyquist
 from .pdi import expandir_ate_base, piramide_gaussiana, redimensionar_bilinear, rgb_para_yiq, yiq_para_rgb
 from .video import EscritorVideo
@@ -56,13 +56,12 @@ def filtro_temporal_ideal(serie, fs, f_baixa, f_alta):
 
 
 def _regiao_medida(quadro):
-    """Testa do rosto detectado (ou o centro do quadro) para acompanhar a cor."""
-    caixa = DetectorRosto().detectar(np.round(quadro * 255).astype(np.uint8))
-    h, w = quadro.shape[:2]
-    if caixa is None:
-        return slice(h // 3, 2 * h // 3), slice(w // 3, 2 * w // 3)
-    return (slice(caixa.y + int(0.08 * caixa.h), caixa.y + int(0.22 * caixa.h)),
-            slice(caixa.x + int(0.3 * caixa.w), caixa.x + int(0.7 * caixa.w)))
+    """Testa do rosto detectado (ou o terço central do quadro), onde se acompanha a cor."""
+    rosto = DetectorRosto().detectar(np.round(quadro * 255).astype(np.uint8))
+    if rosto is None:
+        h, w = quadro.shape[:2]
+        return Caixa(w // 3, h // 3, w // 3, h // 3)
+    return rosto.sub_caixa(REGIOES_ROSTO['testa']).deslocar(rosto.x, rosto.y)
 
 
 def amplificar_video(fonte, caminho_saida, config=None, lado_a_lado=True):
@@ -82,7 +81,7 @@ def amplificar_video(fonte, caminho_saida, config=None, lado_a_lado=True):
     log.info('EVM: %d quadros, topo da pirâmide %s', len(topos), topos[0].shape[:2])
 
     variacao = filtro_temporal_ideal(np.array(topos), fonte.fps, c.f_baixa, c.f_alta)
-    variacao *= np.array([c.alfa, c.alfa * c.atenuacao_crominancia, c.alfa * c.atenuacao_crominancia])
+    variacao *= c.alfa * np.array([1, c.atenuacao_crominancia, c.atenuacao_crominancia])   # ganho em Y, I e Q
 
     tempos, verde_original, verde_amplificado = [], [], []
     with EscritorVideo(caminho_saida, fonte.fps) as escritor:
@@ -90,8 +89,8 @@ def amplificar_video(fonte, caminho_saida, config=None, lado_a_lado=True):
             tempos.append(quadro.tempo)
             rgb = _preparar(quadro.rgb, c.largura_max)
             amplificado = np.clip(yiq_para_rgb(rgb_para_yiq(rgb) + expandir_ate_base(delta, formas)), 0, 1)
-            verde_original.append(rgb[regiao][..., 1].mean())
-            verde_amplificado.append(amplificado[regiao][..., 1].mean())
+            verde_original.append(regiao.recortar(rgb)[..., 1].mean())
+            verde_amplificado.append(regiao.recortar(amplificado)[..., 1].mean())
             saida = np.hstack([rgb, amplificado]) if lado_a_lado else amplificado
             escritor.escrever(np.round(saida * 255).astype(np.uint8))
 

@@ -27,6 +27,16 @@ from ..pdi import equalizar_histograma, filtro_mediana, luminancia, redimensiona
 CASCADE_PADRAO = 'haarcascade_frontalface_default.xml'
 
 
+def media_exponencial(anterior, novo, peso):
+    """Suavização exponencial: o valor novo entra com peso `peso` (o primeiro entra inteiro)."""
+    return novo if anterior is None else (1 - peso) * anterior + peso * novo
+
+
+def faixa_luma(yiq, luma_min, luma_max):
+    """Pixels nem escuros demais (sombra, cabelo) nem saturados (brilho especular)."""
+    return (yiq[..., 0] >= luma_min) & (yiq[..., 0] <= luma_max)
+
+
 @dataclass(frozen=True)
 class Caixa:
     """Retângulo em pixels: canto superior esquerdo (x, y), largura w e altura h."""
@@ -118,8 +128,7 @@ class RastreadorRosto:
             nova = self.detector.detectar(rgb)
             if nova is not None:
                 nova = np.array([nova.x, nova.y, nova.w, nova.h], dtype=np.float64)
-                self._caixa = nova if self._caixa is None else \
-                    (1 - self.suavizacao) * self._caixa + self.suavizacao * nova
+                self._caixa = media_exponencial(self._caixa, nova, self.suavizacao)
         self._contador += 1
         if self._caixa is None:
             return None
@@ -148,26 +157,19 @@ class SegmentadorPele:
         self.centro = None   # (Ī, Q̄)
         self.escala = None   # (σ_I, σ_Q)
 
-    def _faixa_luma(self, yiq):
-        return (yiq[..., 0] >= self.luma_min) & (yiq[..., 0] <= self.luma_max)
-
     def atualizar_modelo(self, yiq_rosto):
         h, w = yiq_rosto.shape[:2]
         referencia = Caixa(0, 0, w, h).sub_caixa(self.regiao_referencia).recortar(yiq_rosto)
-        amostras = referencia[self._faixa_luma(referencia)][:, 1:]
+        amostras = referencia[faixa_luma(referencia, self.luma_min, self.luma_max)][:, 1:]
         if len(amostras) < 20:
             return
         centro = np.median(amostras, axis=0)
         escala = np.maximum(1.4826 * np.median(np.abs(amostras - centro), axis=0), 0.003)
-        if self.centro is None:
-            self.centro, self.escala = centro, escala
-        else:
-            a = self.atualizacao
-            self.centro = (1 - a) * self.centro + a * centro
-            self.escala = (1 - a) * self.escala + a * escala
+        self.centro = media_exponencial(self.centro, centro, self.atualizacao)
+        self.escala = media_exponencial(self.escala, escala, self.atualizacao)
 
     def segmentar(self, yiq_rosto):
-        mascara = self._faixa_luma(yiq_rosto)
+        mascara = faixa_luma(yiq_rosto, self.luma_min, self.luma_max)
         if self.centro is not None:
             distancia = (((yiq_rosto[..., 1:] - self.centro) / self.escala) ** 2).sum(axis=-1)
             mascara &= distancia <= self.k ** 2
@@ -216,7 +218,7 @@ class ExtratorROI:
             self.pele.atualizar_modelo(yiq)
             mascara_pele = self.pele.segmentar(yiq)
         else:
-            mascara_pele = (yiq[..., 0] >= self.config.luma_min) & (yiq[..., 0] <= self.config.luma_max)
+            mascara_pele = faixa_luma(yiq, self.config.luma_min, self.config.luma_max)
 
         roi = RoiQuadro(caixa, mascara_pele=mascara_pele)
         for nome, fracoes in self.regioes.items():

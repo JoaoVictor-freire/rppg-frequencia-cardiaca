@@ -15,9 +15,12 @@ import sys
 import time
 from pathlib import Path
 
+from . import visualizacao as vis
 from .avaliacao import datasets
 from .avaliacao.avaliar import ResultadoAvaliacao, avaliar, comparar_com_referencia, salvar_avaliacao
+from .avaliacao.sintetico import ConfigSintetico, gerar_dataset_sintetico
 from .config import REGIAO_TODAS, ConfigEVM, ConfigPipeline
+from .evm import amplificar_video
 from .pipeline import PipelineRPPG
 from .video import ArquivoVideo, abrir_video
 
@@ -78,8 +81,6 @@ def _config(args):
 # ---------------------------------------------------------------- comandos
 
 def comando_estimar(args):
-    from . import visualizacao as vis
-
     pipeline = PipelineRPPG(_config(args))
     fonte = abrir_video(args.video, args.inicio, args.duracao)
     saida = Path(args.saida or SAIDA_PADRAO / fonte.nome)
@@ -93,6 +94,7 @@ def comando_estimar(args):
     resultado = pipeline.processar_tracos(tracos)
     log.info('Processado em %.1f s', time.perf_counter() - inicio)
 
+    print(f'\nFrequência cardíaca estimada: {resultado.bpm:.1f} bpm  (SNR {resultado.estimativa.snr:.1f} dB)')
     resumo = resultado.resumo()
     if referencia is not None:
         video, janelas = comparar_com_referencia(resultado, referencia)
@@ -101,30 +103,30 @@ def comando_estimar(args):
             'erro_bpm': video['erro_bpm'],
             'por_janela': ResultadoAvaliacao([video], janelas).metricas('janela') if len(janelas) > 1 else None,
         }
+        print(f'Referência: {video["bpm_referencia"]:.1f} bpm  (erro {video["erro_bpm"]:+.1f} bpm)')
     resumo['config'] = pipeline.config.como_dict()
     saida.mkdir(parents=True, exist_ok=True)
     (saida / 'resultado.json').write_text(json.dumps(resumo, indent=2, ensure_ascii=False))
 
     if not args.sem_figuras:
-        if observador.amostra is not None:
-            quadro, roi = observador.amostra
-            vis.figura_roi(quadro.rgb, roi, saida / 'etapa1_roi.png')
-        vis.figura_extracao(resultado, saida / 'etapa2_extracao.png')
-        vis.figura_preprocessamento(resultado, saida / 'etapa3_preprocessamento.png')
-        vis.figura_passa_faixa(resultado, pipeline.config.filtro, saida / 'etapa4_passa_faixa.png')
-        vis.figura_estimativa(resultado, saida / 'etapa5_estimativa.png', referencia)
-        if len(tracos.regioes) > 2:
-            vis.figura_regioes(pipeline.comparar_regioes(tracos), saida / 'regioes_snr.png')
-
-    print(f'\nFrequência cardíaca estimada: {resultado.bpm:.1f} bpm  (SNR {resultado.estimativa.snr:.1f} dB)')
-    if referencia is not None:
-        print(f'Referência: {resumo["referencia"]["bpm"]:.1f} bpm  (erro {resumo["referencia"]["erro_bpm"]:+.1f} bpm)')
+        _figuras_das_etapas(pipeline, resultado, observador.amostra, referencia, saida)
     print(f'Resultados em {saida}/')
 
 
-def comando_avaliar(args):
-    from . import visualizacao as vis
+def _figuras_das_etapas(pipeline, resultado, amostra, referencia, saida):
+    """Uma figura por etapa e, se houver mais de uma região, o SNR de cada uma."""
+    if amostra is not None:
+        quadro, roi = amostra
+        vis.figura_roi(quadro.rgb, roi, saida / 'etapa1_roi.png')
+    vis.figura_extracao(resultado, saida / 'etapa2_extracao.png')
+    vis.figura_preprocessamento(resultado, saida / 'etapa3_preprocessamento.png')
+    vis.figura_passa_faixa(resultado, pipeline.config.filtro, saida / 'etapa4_passa_faixa.png')
+    vis.figura_estimativa(resultado, saida / 'etapa5_estimativa.png', referencia)
+    if len(resultado.tracos.regioes) > 2:
+        vis.figura_regioes(pipeline.comparar_regioes(resultado.tracos), saida / 'regioes_snr.png')
 
+
+def comando_avaliar(args):
     gravacoes = datasets.carregar_dataset(args.dataset, args.caminho)
     saida = Path(args.saida or SAIDA_PADRAO / f'avaliacao_{args.dataset}')
     pipeline = PipelineRPPG(_config(args))
@@ -147,6 +149,12 @@ def comando_avaliar(args):
         for nome, r in resultado.resultados.items():
             vis.figura_estimativa(r, saida / 'videos' / f'{nome}.png', por_nome[nome].referencia)
 
+    _imprimir_avaliacao(resultado)
+    print(f'\nResultados em {saida}/')
+
+
+def _imprimir_avaliacao(resultado):
+    """Tabela por vídeo e as métricas dos dois níveis."""
     print(f'\n{"vídeo":<28}{"referência":>12}{"estimado":>10}{"erro":>8}{"SNR":>8}')
     for l in resultado.por_video:
         print(f'{l["video"]:<28}{l["bpm_referencia"]:>12.1f}{l["bpm_estimado"]:>10.1f}'
@@ -156,13 +164,9 @@ def comando_avaliar(args):
         print(f'\nPor {NOMES_NIVEL[nivel]} (n = {m["n"]}): MAE {m["mae_bpm"]:.2f} bpm · RMSE {m["rmse_bpm"]:.2f} bpm · '
               f'Pearson r {m["pearson_r"]:.3f} · viés {m["vies_bpm"]:+.2f} '
               f'[{m["limite_inferior_bpm"]:+.2f}, {m["limite_superior_bpm"]:+.2f}] bpm')
-    print(f'\nResultados em {saida}/')
 
 
 def comando_amplificar(args):
-    from . import visualizacao as vis
-    from .evm import amplificar_video
-
     cfg = ConfigEVM(alfa=args.alfa, niveis=args.niveis, largura_max=args.largura)
     fonte = ArquivoVideo(args.video, args.inicio, args.duracao)
     saida = Path(args.saida or SAIDA_PADRAO / fonte.nome)
@@ -181,8 +185,6 @@ def comando_amplificar(args):
 
 
 def comando_sintetico(args):
-    from .avaliacao.sintetico import ConfigSintetico, gerar_dataset_sintetico
-
     cfg = ConfigSintetico(duracao_s=args.duracao, codec=args.codec, ruido=args.ruido,
                           amplitude_pulso=args.amplitude, movimento_px=args.movimento)
     caminhos = gerar_dataset_sintetico(args.saida, args.bpms, cfg)

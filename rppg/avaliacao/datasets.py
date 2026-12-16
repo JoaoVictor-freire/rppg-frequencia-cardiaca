@@ -53,8 +53,7 @@ class Referencia:
         dentro = (self.tempos >= t0) & (self.tempos <= t1)
         if dentro.any():
             return float(self.bpm[dentro].mean())
-        centro = (t0 + t1) / 2 if np.isfinite(t0) and np.isfinite(t1) else self.tempos.mean()
-        return float(np.interp(centro, self.tempos, self.bpm))
+        return float(np.interp((t0 + t1) / 2, self.tempos, self.bpm))
 
     def por_janelas(self, centros, largura):
         """Referência de cada janela de estimativa: média das leituras dentro dela."""
@@ -70,9 +69,8 @@ class Gravacao:
 
 def _ler_ground_truth_ubfc(pasta):
     if (pasta / 'ground_truth.txt').is_file():
-        linhas = (pasta / 'ground_truth.txt').read_text().split('\n')
-        valores = [np.array(l.split(), dtype=np.float64) for l in linhas if l.strip()]
-        return Referencia(valores[2], valores[1])
+        _, bpm, tempos = np.loadtxt(pasta / 'ground_truth.txt')
+        return Referencia(tempos, bpm)
     dados = np.loadtxt(pasta / 'gtdump.xmp', delimiter=',')
     return Referencia(dados[:, 0] / 1000.0, dados[:, 1])
 

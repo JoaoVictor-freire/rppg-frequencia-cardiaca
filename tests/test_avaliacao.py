@@ -8,6 +8,7 @@ import pytest
 from rppg.avaliacao.datasets import Referencia, carregar_dataset, ler_referencia_csv
 from rppg.avaliacao.metricas import (bland_altman, correlacao_pearson, erro_absoluto_medio,
                                      raiz_erro_quadratico_medio, resumir)
+from rppg.video import EscritorVideo
 
 
 # ---------------------------------------------------------------- métricas
@@ -56,10 +57,9 @@ def test_referencia_descarta_leituras_invalidas_e_interpola():
 # ---------------------------------------------------------------- leitores
 
 def _video_falso(caminho, n=10):
-    escritor = cv2.VideoWriter(str(caminho), cv2.VideoWriter_fourcc(*'MJPG'), 30, (32, 24))
-    for _ in range(n):
-        escritor.write(np.full((24, 32, 3), 128, np.uint8))
-    escritor.release()
+    with EscritorVideo(caminho, 30, 'MJPG') as escritor:
+        for _ in range(n):
+            escritor.escrever(np.full((24, 32, 3), 128, np.uint8))
 
 
 def test_ubfc_dataset2(tmp_path):

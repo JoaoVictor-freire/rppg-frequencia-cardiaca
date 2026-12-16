@@ -53,8 +53,9 @@ def _com_estilo(funcao):
 
 
 def _figura(largura, altura, linhas=1, colunas=1, **kwargs):
+    """Figura e eixos: um Axes, um vetor (uma linha ou coluna de gráficos) ou uma matriz."""
     fig = Figure(figsize=(largura, altura), layout='constrained')
-    return fig, fig.subplots(linhas, colunas, squeeze=False, **kwargs)
+    return fig, fig.subplots(linhas, colunas, **kwargs)
 
 
 def _salvar(fig, caminho):
@@ -117,10 +118,10 @@ def figura_roi(rgb, roi, caminho):
     ax[0, 1].imshow(np.where(pele[..., np.newaxis], recorte, 0.25 * recorte + 0.75))
     ax[0, 1].set_title(f'Máscara de pele: {100 * pele.mean():.0f}% da caixa')
 
-    final = np.full_like(recorte, 1.0)
+    final = np.ones_like(recorte)                  # fundo branco
     for nome, caixa in roi.regioes.items():
-        local = (slice(caixa.y - c.y, caixa.y - c.y + caixa.h), slice(caixa.x - c.x, caixa.x - c.x + caixa.w))
-        final[local][roi.mascaras[nome]] = recorte[local][roi.mascaras[nome]]
+        local, mascara = caixa.deslocar(-c.x, -c.y), roi.mascaras[nome]
+        local.recortar(final)[mascara] = local.recortar(recorte)[mascara]
     n_pixels = sum(int(m.sum()) for m in roi.mascaras.values())
     ax[0, 2].imshow(final)
     ax[0, 2].set_title(f'ROI final: regiões ∩ pele ({n_pixels} pixels)')
@@ -152,11 +153,11 @@ def figura_extracao(resultado, caminho):
     t, rgb = resultado.tempos, resultado.rgb
     fig, ax = _figura(11, 6.5, 3, 1, sharex=True)
     for i, canal in enumerate('RGB'):
-        ax[i, 0].plot(t, rgb[:, i], color=CANAIS[canal], lw=1)
-        ax[i, 0].set_ylabel(f'média {canal} (0–255)')
-    ax[0, 0].set_title(f'Média espacial dos pixels de pele ({resultado.regiao}), reamostrada a {resultado.fs:.1f} Hz')
-    ax[-1, 0].set_xlabel('tempo (s)')
-    ax[-1, 0].set_xlim(t[0], t[-1])
+        ax[i].plot(t, rgb[:, i], color=CANAIS[canal], lw=1)
+        ax[i].set_ylabel(f'média {canal} (0–255)')
+    ax[0].set_title(f'Média espacial dos pixels de pele ({resultado.regiao}), reamostrada a {resultado.fs:.1f} Hz')
+    ax[-1].set_xlabel('tempo (s)')
+    ax[-1].set_xlim(t[0], t[-1])
     fig.suptitle('Etapa 2 — extração do sinal (série temporal por canal)', fontweight='bold')
     return _salvar(fig, caminho)
 
@@ -167,12 +168,12 @@ def figura_extracao(resultado, caminho):
 def figura_preprocessamento(resultado, caminho):
     p = resultado.preprocessado
     fig, ax = _figura(11, 5.5, 2, 1, sharex=True)
-    ax[0, 0].plot(p.tempos, 100 * p.relativo, color=SERIES[0], lw=1, label='sinal relativo (x/μ − 1)')
-    ax[0, 0].plot(p.tempos, 100 * p.tendencia, color=SERIES[1], lw=2, label='tendência estimada')
-    ax[0, 0].set(ylabel='variação (%)', title=f'Sinal {resultado.metodo} e tendência lenta')
-    _legenda(ax[0, 0])
-    ax[1, 0].plot(p.tempos, p.normalizado, color=SERIES[0], lw=1)
-    ax[1, 0].set(xlabel='tempo (s)', ylabel='z-score', title='Sem tendência e normalizado (média 0, desvio 1)',
+    ax[0].plot(p.tempos, 100 * p.relativo, color=SERIES[0], lw=1, label='sinal relativo (x/μ − 1)')
+    ax[0].plot(p.tempos, 100 * p.tendencia, color=SERIES[1], lw=2, label='tendência estimada')
+    ax[0].set(ylabel='variação (%)', title=f'Sinal {resultado.metodo} e tendência lenta')
+    _legenda(ax[0])
+    ax[1].plot(p.tempos, p.normalizado, color=SERIES[0], lw=1)
+    ax[1].set(xlabel='tempo (s)', ylabel='z-score', title='Sem tendência e normalizado (média 0, desvio 1)',
                  xlim=(p.tempos[0], p.tempos[-1]))
     fig.suptitle('Etapa 3 — remoção de tendência e normalização', fontweight='bold')
     return _salvar(fig, caminho)
@@ -182,36 +183,37 @@ def figura_preprocessamento(resultado, caminho):
 
 @_com_estilo
 def figura_passa_faixa(resultado, config_filtro, caminho):
-    p, fs = resultado.preprocessado, resultado.fs
+    p, fs, cf = resultado.preprocessado, resultado.fs, config_filtro
     n_fft = tamanho_fft(len(p.normalizado), fs, 0.5)
     freqs, antes = espectro_potencia(p.normalizado, fs, n_fft)
     _, depois = espectro_potencia(resultado.filtrado, fs, n_fft)
     visivel = freqs <= min(fs / 2, 8)
+    freqs, antes, depois = freqs[visivel], antes[visivel], depois[visivel]
 
     fig, ax = _figura(11, 8, 3, 1)
     for cor, tipo in zip(SERIES, ('butterworth', 'ideal')):
-        h = resposta_frequencia(freqs[visivel], config_filtro.f_baixa, config_filtro.f_alta, tipo, config_filtro.ordem)
-        ax[0, 0].plot(freqs[visivel], h, color=cor, label=tipo + (' (usado)' if tipo == config_filtro.tipo else ''))
-    ax[0, 0].axhline(1 / np.sqrt(2), color=NEUTRO, lw=0.8, ls=':')
-    ax[0, 0].text(freqs[visivel][-1], 1 / np.sqrt(2), ' 1/√2', color=TEXTO_SECUNDARIO, fontsize=8, va='center')
-    ax[0, 0].set(ylabel='|H(f)|', title=f'Função de transferência ({config_filtro.f_baixa}–{config_filtro.f_alta} Hz)')
-    _legenda(ax[0, 0])
+        h = resposta_frequencia(freqs, cf.f_baixa, cf.f_alta, tipo, cf.ordem)
+        ax[0].plot(freqs, h, color=cor, label=tipo + (' (usado)' if tipo == cf.tipo else ''))
+    ax[0].axhline(1 / np.sqrt(2), color=NEUTRO, lw=0.8, ls=':')
+    ax[0].text(freqs[-1], 1 / np.sqrt(2), ' 1/√2', color=TEXTO_SECUNDARIO, fontsize=8, va='center')
+    ax[0].set(ylabel='|H(f)|', title=f'Função de transferência ({cf.f_baixa}–{cf.f_alta} Hz)')
+    _legenda(ax[0])
 
-    escala = antes[visivel].max()
-    ax[1, 0].semilogy(freqs[visivel], antes[visivel] / escala, color=NEUTRO, lw=1, label='antes do filtro')
-    ax[1, 0].semilogy(freqs[visivel], np.maximum(depois[visivel] / escala, 1e-8), color=SERIES[0], label='depois do filtro')
-    ax[1, 0].set(xlabel='frequência (Hz)', ylabel='potência relativa', title='Espectro do sinal inteiro',
-                 ylim=(1e-6, 2))
-    _legenda(ax[1, 0])
-    for a in ax[:2, 0]:
-        a.set_xlim(0, freqs[visivel][-1])
+    escala = antes.max()
+    ax[1].semilogy(freqs, antes / escala, color=NEUTRO, lw=1, label='antes do filtro')
+    ax[1].semilogy(freqs, np.maximum(depois / escala, 1e-8), color=SERIES[0], label='depois do filtro')
+    ax[1].set(xlabel='frequência (Hz)', ylabel='potência relativa', title='Espectro do sinal inteiro',
+              ylim=(1e-6, 2))
+    _legenda(ax[1])
+    for a in ax[:2]:
+        a.set_xlim(0, freqs[-1])
 
     trecho = p.tempos <= p.tempos[0] + 10
-    ax[2, 0].plot(p.tempos[trecho], p.normalizado[trecho], color=NEUTRO, lw=1, label='antes')
-    ax[2, 0].plot(p.tempos[trecho], resultado.filtrado[trecho], color=SERIES[0], label='depois')
-    ax[2, 0].set(xlabel='tempo (s)', ylabel='z-score', title='Primeiros 10 s no tempo',
-                 xlim=(p.tempos[0], p.tempos[trecho][-1]))
-    _legenda(ax[2, 0])
+    ax[2].plot(p.tempos[trecho], p.normalizado[trecho], color=NEUTRO, lw=1, label='antes')
+    ax[2].plot(p.tempos[trecho], resultado.filtrado[trecho], color=SERIES[0], label='depois')
+    ax[2].set(xlabel='tempo (s)', ylabel='z-score', title='Primeiros 10 s no tempo',
+              xlim=(p.tempos[0], p.tempos[trecho][-1]))
+    _legenda(ax[2])
     fig.suptitle('Etapa 4 — filtro passa-faixa no domínio da frequência', fontweight='bold')
     return _salvar(fig, caminho)
 
@@ -227,27 +229,27 @@ def figura_estimativa(resultado, caminho, referencia=None):
 
     fig, ax = _figura(11, 9, 3, 1)
     passo = np.median(np.diff(t)) if len(t) > 1 else e.janela_s
-    ax[0, 0].imshow(e.espectros[:, faixa].T, origin='lower', aspect='auto', cmap=MAPA_SEQUENCIAL,
+    ax[0].imshow(e.espectros[:, faixa].T, origin='lower', aspect='auto', cmap=MAPA_SEQUENCIAL,
                     extent=(t[0] - passo / 2, t[-1] + passo / 2, bpm_eixo[0], bpm_eixo[-1]))
-    ax[0, 0].plot(t, e.bpm_janelas, color=SERIES[1], lw=1.5, label='pico de cada janela')
-    ax[0, 0].grid(False)
-    ax[0, 0].set(ylabel='bpm', title=f'Espectrograma: janelas de {e.janela_s:g} s a cada {e.passo_s:g} s')
-    _legenda(ax[0, 0])
+    ax[0].plot(t, e.bpm_janelas, color=SERIES[1], lw=1.5, label='pico de cada janela')
+    ax[0].grid(False)
+    ax[0].set(ylabel='bpm', title=f'Espectrograma: janelas de {e.janela_s:g} s a cada {e.passo_s:g} s')
+    _legenda(ax[0])
 
-    ax[1, 0].plot(t, e.bpm_janelas, 'o', color=NEUTRO, ms=3, label='pico da janela')
-    ax[1, 0].plot(t, e.bpm_suavizado, color=SERIES[0], lw=2, label='estimativa (mediana móvel)')
+    ax[1].plot(t, e.bpm_janelas, 'o', color=NEUTRO, ms=3, label='pico da janela')
+    ax[1].plot(t, e.bpm_suavizado, color=SERIES[0], lw=2, label='estimativa (mediana móvel)')
     if referencia is not None:
-        ax[1, 0].plot(t, referencia.por_janelas(t, e.janela_s), color=SERIES[1], lw=2, label='referência')
-    ax[1, 0].set(xlabel='tempo (s)', ylabel='bpm', title='Frequência cardíaca ao longo do vídeo')
-    _legenda(ax[1, 0])
+        ax[1].plot(t, referencia.por_janelas(t, e.janela_s), color=SERIES[1], lw=2, label='referência')
+    ax[1].set(xlabel='tempo (s)', ylabel='bpm', title='Frequência cardíaca ao longo do vídeo')
+    _legenda(ax[1])
     if len(t) > 1:
-        ax[1, 0].set_xlim(t[0], t[-1])
+        ax[1].set_xlim(t[0], t[-1])
 
-    ax[2, 0].plot(bpm_eixo, e.espectro_medio[faixa] / e.espectro_medio[faixa].max(), color=SERIES[0])
-    ax[2, 0].axvline(e.bpm, color=NEUTRO, lw=0.8, ls='--')
-    ax[2, 0].annotate(f'{e.bpm:.1f} bpm (SNR {e.snr:.1f} dB)', (e.bpm, 1), xytext=(6, -4),
+    ax[2].plot(bpm_eixo, e.espectro_medio[faixa] / e.espectro_medio[faixa].max(), color=SERIES[0])
+    ax[2].axvline(e.bpm, color=NEUTRO, lw=0.8, ls='--')
+    ax[2].annotate(f'{e.bpm:.1f} bpm (SNR {e.snr:.1f} dB)', (e.bpm, 1), xytext=(6, -4),
                       textcoords='offset points', va='top', color=TEXTO, fontsize=9)
-    ax[2, 0].set(xlabel='bpm', ylabel='potência relativa', title='Espectro médio das janelas (Welch)',
+    ax[2].set(xlabel='bpm', ylabel='potência relativa', title='Espectro médio das janelas (Welch)',
                  xlim=(bpm_eixo[0], bpm_eixo[-1]))
     fig.suptitle('Etapa 5 — FFT em janelas deslizantes e pico dominante', fontweight='bold')
     return _salvar(fig, caminho)
@@ -258,8 +260,7 @@ def figura_regioes(resultados, caminho):
     """SNR do espectro médio de cada região (barras horizontais, valor rotulado)."""
     nomes = list(resultados)
     snr = [resultados[n].estimativa.snr for n in nomes]
-    fig, ax = _figura(7, 0.6 * len(nomes) + 1.2)
-    a = ax[0, 0]
+    fig, a = _figura(7, 0.6 * len(nomes) + 1.2)
     y = np.arange(len(nomes))
     a.set_axisbelow(True)
     a.barh(y, snr, height=0.6, color=SERIES[0])
@@ -280,8 +281,7 @@ def figura_regioes(resultados, caminho):
 @_com_estilo
 def figura_bland_altman(estimado, referencia, caminho, titulo='Bland-Altman'):
     ba = bland_altman(estimado, referencia)
-    fig, ax = _figura(7, 5)
-    a = ax[0, 0]
+    fig, a = _figura(7, 5)
     a.plot(ba.medias, ba.diferencas, 'o', color=SERIES[0], ms=5, alpha=0.8,
            markeredgecolor=SUPERFICIE, markeredgewidth=1)
     for valor, rotulo, estilo in ((ba.vies, f'viés {ba.vies:+.2f}', '-'),
@@ -298,8 +298,7 @@ def figura_bland_altman(estimado, referencia, caminho, titulo='Bland-Altman'):
 @_com_estilo
 def figura_dispersao(estimado, referencia, caminho, titulo='Estimado × referência'):
     estimado, referencia = np.asarray(estimado), np.asarray(referencia)
-    fig, ax = _figura(5.5, 5.5)
-    a = ax[0, 0]
+    fig, a = _figura(5.5, 5.5)
     limites = (min(estimado.min(), referencia.min()) - 5, max(estimado.max(), referencia.max()) + 5)
     a.plot(limites, limites, color=NEUTRO, lw=1, ls='--')
     a.text(limites[1], limites[1], 'y = x ', ha='right', va='bottom', color=TEXTO_SECUNDARIO, fontsize=8)
@@ -317,11 +316,11 @@ def figura_dispersao(estimado, referencia, caminho, titulo='Estimado × referên
 def figura_evm(resultado, caminho):
     """Variação do verde na testa antes e depois da amplificação (eixos próprios: escalas diferentes)."""
     fig, ax = _figura(11, 5, 2, 1, sharex=True)
-    for a, serie, titulo in ((ax[0, 0], resultado.verde_original, 'Vídeo original'),
-                             (ax[1, 0], resultado.verde_amplificado, 'Vídeo amplificado')):
+    for a, serie, titulo in ((ax[0], resultado.verde_original, 'Vídeo original'),
+                             (ax[1], resultado.verde_amplificado, 'Vídeo amplificado')):
         a.plot(resultado.tempos, 100 * (serie / serie.mean() - 1), color=CANAIS['G'], lw=1)
         a.set(ylabel='variação do verde (%)', title=titulo)
-    ax[1, 0].set(xlabel='tempo (s)', xlim=(resultado.tempos[0], resultado.tempos[-1]))
+    ax[1].set(xlabel='tempo (s)', xlim=(resultado.tempos[0], resultado.tempos[-1]))
     f0, f1 = resultado.banda_hz
     fig.suptitle(f'Amplificação Euleriana — faixa {f0:.2f}–{f1:.2f} Hz ({60 * f0:.0f}–{60 * f1:.0f} bpm)',
                  fontweight='bold')

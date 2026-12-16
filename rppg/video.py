@@ -65,11 +65,10 @@ class ArquivoVideo(FonteVideo):
 
         self.nome = self.caminho.stem
         self.primeiro = int(round(inicio_s * self.fps))
-        ultimo = total if total > 0 else None
+        limites = [total] if total > 0 else []
         if duracao_s is not None:
-            fim = self.primeiro + int(round(duracao_s * self.fps))
-            ultimo = fim if ultimo is None else min(ultimo, fim)
-        self.ultimo = ultimo
+            limites.append(self.primeiro + int(round(duracao_s * self.fps)))
+        self.ultimo = min(limites, default=None)   # None: lê até o fim do arquivo
 
     def _abrir(self):
         captura = cv2.VideoCapture(str(self.caminho))

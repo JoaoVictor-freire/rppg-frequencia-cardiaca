@@ -33,6 +33,7 @@ BPMS_RISCOS = (64, 88, 118)
 
 
 def config(**alteracoes):
+    """ConfigPipeline padrão com alterações secao__campo=valor, ex.: config(sinal__metodo='pos')."""
     cfg = ConfigPipeline()
     for chave, valor in alteracoes.items():
         secao, campo = chave.split('__')

@@ -98,8 +98,5 @@ class PipelineRPPG:
 
     def comparar_regioes(self, tracos):
         """Resultado de cada região isolada e de todas juntas, para ver onde o sinal é mais forte."""
-        resultados = {}
-        for regiao in tracos.regioes:
-            if tracos.cobertura(regiao) > 0:
-                resultados[regiao] = self.processar_tracos(tracos, regiao)
-        return resultados
+        return {regiao: self.processar_tracos(tracos, regiao)
+                for regiao in tracos.regioes if tracos.cobertura(regiao) > 0}
